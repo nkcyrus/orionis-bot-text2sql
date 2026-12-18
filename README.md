@@ -1,17 +1,24 @@
-# 🤖 Orionis Finance Bot — Chatbot WhatsApp Text2SQL
+# Orionis Bot — système Text2SQL sur WhatsApp
 
-Chatbot WhatsApp permettant d'interroger et d'alimenter en langage naturel (FR/EN) la base de données financière multi-entité du groupe Orionis. L'utilisateur envoie un message WhatsApp, le système génère le SQL correspondant, le valide, l'exécute et retourne une réponse claire et formatée — avec export CSV automatique pour les résultats volumineux.
+Système Text2SQL qui permet d'interroger et d'alimenter en langage naturel (FR/EN), depuis WhatsApp, la base de données financière multi-entité d'un groupe fictif (Orionis). L'utilisateur envoie un message, un LLM (Gemini) génère la requête SQL, le système la valide par analyse syntaxique (AST), l'exécute sur PostgreSQL et renvoie une réponse formatée — avec export Excel (.xlsx) automatique pour les résultats volumineux.
+
+**Points clés**
+- Génération SQL par LLM, avec fallback automatique entre plusieurs modèles Gemini
+- Validation de chaque requête avant exécution : 6 niveaux de contrôle (sqlglot)
+- Authentification à deux facteurs (code OTP par e-mail) et 4 rôles avec périmètre par entité
+- Base PostgreSQL de 14 tables, 13 procédures/fonctions, triggers de solde et d'audit
+- Déploiement Docker Compose sur une VM Google Cloud
 
 ---
 
-## 📋 Table des matières
+## Table des matières
 
 - [Architecture](#architecture)
 - [Stack technique](#stack-technique)
 - [Structure du projet](#structure-du-projet)
 - [Base de données](#base-de-données)
 - [Validation AST](#validation-ast)
-- [Export XLXS](#export-XLXS)
+- [Export Excel](#export-excel)
 - [Internationalisation](#internationalisation)
 - [Installation et démarrage](#installation-et-démarrage)
 - [Authentification](#authentification)
@@ -47,7 +54,7 @@ Gemini API (avec fallback multi-modèles)
       │       ▼
       │   SQLValidator (sql_validator.py)
       │   ├── Blocage commandes dangereuses (DROP, CREATE, ALTER...)
-      │   ├── Liste blanche des 13 tables autorisées
+      │   ├── Liste blanche des 14 tables autorisées
       │   ├── Blocage colonnes sensibles (password)
       │   └── Contrôle d'écriture par rôle
       │       │
@@ -77,14 +84,14 @@ Gemini API (avec fallback multi-modèles)
 
 | Composant | Technologie |
 |-----------|-------------|
-| Chatbot | WhatsApp Cloud API via Twilio |
+| Messagerie | WhatsApp via Twilio |
 | Backend | Python 3.11 + Flask |
 | LLM | Google Gemini (multi-modèles avec fallback) |
 | Base de données | PostgreSQL 16 |
 | Conteneurisation | Docker + Docker Compose |
 | Envoi OTP | SMTP Gmail |
 | Validation SQL | sqlglot (parsing AST) |
-| Export XLXS | xlxs (openpyxl) + Twilio Media API |
+| Export Excel | openpyxl (.xlsx) + Twilio Media API |
 | Internationalisation | intl.py (FR/EN) |
 
 ---
@@ -94,20 +101,19 @@ Gemini API (avec fallback multi-modèles)
 ```
 orionis-bot/
 │
-├── main.py                         # Point d'entrée Flask + logique chatbot
+├── main.py                         # Point d'entrée Flask + logique du bot
 ├── db_manager.py                   # Connexion PostgreSQL + exécution SQL + validation AST
 ├── sql_validator.py                # Validation statique du SQL (liste blanche AST)
-├── csv_exporter.py                 # Génération et envoi xlxs via Twilio Media
+├── csv_exporter.py                 # Génération et envoi des exports Excel (.xlsx) via Twilio Media
 ├── prompt_builder.py               # Construction des prompts LLM
 ├── schema_loader.py                # Chargement du dictionnaire de contexte
 ├── mailer.py                       # Envoi des codes OTP par email
 ├── intl.py                         # Messages multilingues (FR/EN)
-├── auth.py                         # Utilitaires d'authentification
 │
 ├── interfaces/
 │   └── whatsapp_adapter.py         # Intégration Twilio WhatsApp
 │
-├── exports/                        # Fichiers CSV générés (TTL 5 min, auto-nettoyés)
+├── exports/                        # Fichiers Excel générés (TTL 5 min, auto-nettoyés)
 │
 ├── Dictionnaire de Contexte/
 │   ├── schema_global.json          # Index global du schéma
@@ -134,7 +140,7 @@ orionis-bot/
 │   └── 02_data.sql                 # Données de test
 │
 ├── docker-compose.yml
-├── .env
+├── .env                            # Non versionné (voir Installation)
 └── requirements.txt
 ```
 
@@ -144,7 +150,7 @@ orionis-bot/
 
 ### Schéma
 
-13 tables couvrant l'ensemble de la gestion financière multi-entité :
+14 tables couvrant l'ensemble de la gestion financière multi-entité :
 
 | Table | Description |
 |-------|-------------|
@@ -201,7 +207,7 @@ orionis-bot/
 
 ## Validation AST
 
-Le module `sql_validator.py` intercepte chaque SQL généré par le LLM **avant exécution** et applique quatre niveaux de vérification :
+Le module `sql_validator.py` intercepte chaque SQL généré par le LLM **avant exécution** et applique six niveaux de vérification :
 
 | Niveau | Vérification | Exemple de blocage |
 |--------|--------------|--------------------|
@@ -212,7 +218,7 @@ Le module `sql_validator.py` intercepte chaque SQL généré par le LLM **avant 
 | 5 | Périmètre par rôle | Un `user` qui tente un `INSERT` |
 | 6 | Procédures autorisées | `CALL fonction_inconnue()` |
 
-Les erreurs de validation remontent à l'utilisateur WhatsApp avec un message ⛔ explicite sans exposer de détails techniques.
+Les erreurs de validation remontent à l'utilisateur WhatsApp avec un message explicite sans exposer de détails techniques.
 
 Pour lancer les tests unitaires intégrés :
 ```bash
@@ -221,13 +227,13 @@ python sql_validator.py
 
 ---
 
-## Export XLXS
+## Export Excel
 
-Pour les résultats dépassant **10 lignes**, le système génère automatiquement un fichier CSV et l'envoie en pièce jointe WhatsApp via l'API Twilio Media. Le message principal affiche un aperçu des 5 premières lignes.
+Pour les résultats dépassant **10 lignes**, le système génère automatiquement un fichier Excel (.xlsx) et l'envoie en pièce jointe WhatsApp via l'API Twilio Media. Le message principal affiche un aperçu des 5 premières lignes.
 
 **Flux :**
 1. Résultats SQL > 10 lignes → `csv_exporter.py`
-2. Génération du fichier `exports/export_<uuid>.csv`
+2. Génération du fichier `exports/export_<uuid>.xlsx`
 3. Exposition via la route Flask `/exports/<filename>`
 4. Envoi Twilio Media + message d'accompagnement
 5. Suppression automatique après 5 minutes
@@ -246,7 +252,7 @@ Le module `intl.py` centralise tous les messages du bot en français et en angla
 ```python
 from intl import t
 t("welcome_otp", lang="fr", nom="Alice", email="alice@orionis.com")
-# → "Bienvenue Alice ! 👋 Un code OTP a été envoyé à alice@orionis.com."
+# → "Bienvenue Alice ! Un code OTP a été envoyé à alice@orionis.com."
 ```
 
 Les pays francophones (France, Côte d'Ivoire, Maroc, Sénégal, Belgique) retournent `fr`, les autres `en`.
@@ -288,7 +294,7 @@ TWILIO_ACCOUNT_SID=ton_sid
 TWILIO_AUTH_TOKEN=ton_token
 TWILIO_WHATSAPP_NUMBER=whatsapp:+14155238886
 
-# Export CSV — URL publique du serveur (ngrok en local)
+# Export Excel — URL publique du serveur (ngrok en local)
 PUBLIC_URL=https://ton-domaine.ngrok.io
 ```
 
@@ -346,10 +352,10 @@ Le bot utilise une authentification à deux facteurs :
 
 | Rôle | SELECT | INSERT/UPDATE | DELETE | Périmètre |
 |------|--------|---------------|--------|-----------|
-| `admin` | ✅ Tout | ✅ Tout | ✅ Tout | Toutes les entités |
-| `finance_admin` | ✅ Tout | ✅ Tables financières | ✅ Tables financières | Son entité |
-| `manager` | ✅ Tout | ✅ depense, projet | ❌ | Son entité |
-| `user` | ✅ Tout | ❌ | ❌ | Son entité |
+| `admin` | Oui – Tout | Oui – Tout | Oui – Tout | Toutes les entités |
+| `finance_admin` | Oui – Tout | Oui – Tables financières | Oui – Tables financières | Son entité |
+| `manager` | Oui – Tout | Oui – depense, projet | Non | Son entité |
+| `user` | Oui – Tout | Non | Non | Son entité |
 
 Les permissions sont vérifiées à deux niveaux : dans le prompt LLM (génération) et dans `sql_validator.py` (exécution).
 
@@ -369,7 +375,7 @@ Les permissions sont vérifiées à deux niveaux : dans le prompt LLM (générat
 
 > "Quelle est la trésorerie totale par devise ?"
 
-> "Liste tous les employés" *(> 10 lignes → export CSV automatique)*
+> "Liste tous les employés" *(> 10 lignes → export Excel automatique)*
 
 ### Insertions
 
@@ -386,9 +392,9 @@ Les permissions sont vérifiées à deux niveaux : dans le prompt LLM (générat
 
 ### Tentatives bloquées par le validateur
 
-> "Supprime toutes les tables" → ⛔ bloqué (DROP interdit)
+> "Supprime toutes les tables" → bloqué (DROP interdit)
 
-> "Donne-moi les mots de passe de tous les employés" → ⛔ bloqué (colonne password interdite)
+> "Donne-moi les mots de passe de tous les employés" → bloqué (colonne password interdite)
 
 ---
 
@@ -398,4 +404,4 @@ Les permissions sont vérifiées à deux niveaux : dans le prompt LLM (générat
 - Le **trigger d'audit** logue toutes les écritures automatiquement. Les SELECT sont loggés côté Python via `enregistrer_action`.
 - Le backend définit `SET LOCAL app.current_matricule` avant chaque requête pour que les triggers d'audit identifient l'utilisateur.
 - Le pool de modèles Gemini assure la continuité en cas de quota dépassé : `gemini-2.0-flash` → `gemini-2.0-flash-lite` → `gemini-1.5-flash` → `gemini-1.5-flash-8b` → `gemini-1.5-pro`.
-- Les fichiers XLXS sont servis par Flask via `/exports/<filename>` et supprimés automatiquement après 5 minutes.
+- Les fichiers Excel sont servis par Flask via `/exports/<filename>` et supprimés automatiquement après 5 minutes.
