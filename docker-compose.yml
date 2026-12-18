@@ -5,7 +5,7 @@ services:
     restart: always
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: orionis
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Définir DB_PASSWORD dans le fichier .env}
       POSTGRES_DB: orionis_db
     volumes:
       - ./sql/01_schema.sql:/docker-entrypoint-initdb.d/01_schema.sql
